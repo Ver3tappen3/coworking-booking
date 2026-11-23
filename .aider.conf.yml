@@ -1,0 +1,8 @@
+# Aider configuration. Run aider from the repository root.
+gitignore: false
+chat-history-file: docs/prompts/aider.chat.history.md
+input-history-file: docs/prompts/aider.input.history
+read:
+  - CONVENTIONS.md
+  - docs/SPEC.md
+  - docs/PLAN.md

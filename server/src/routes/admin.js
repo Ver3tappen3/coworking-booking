@@ -1,0 +1,220 @@
+import { Router } from 'express';
+import { pool } from '../db/pool.js';
+
+const router = Router();
+
+const validTypes = ['desk', 'meeting_room'];
+
+const isValidCapacity = value =>
+  Number.isInteger(value) && value > 0;
+
+router.get('/users', async (req, res, next) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT id, name, email, role, penalty_count,
+       booking_blocked_until, created_at
+       FROM users ORDER BY id DESC`
+    );
+
+    res.json(rows);
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Создание ресурса
+router.post('/resources', async (req, res, next) => {
+  try {
+    const {
+      name,
+      type,
+      description = '',
+      capacity = 1,
+      imageUrl = ''
+    } = req.body;
+
+    if (
+      typeof name !== 'string' ||
+      !name.trim() ||
+      !validTypes.includes(type) ||
+      !isValidCapacity(capacity) ||
+      typeof description !== 'string' ||
+      typeof imageUrl !== 'string'
+    ) {
+      return res.status(400).json({
+        error: 'Неверные данные ресурса'
+      });
+    }
+
+    const [result] = await pool.query(
+      `INSERT INTO resources
+       (name, type, description, capacity, image_url)
+       VALUES (?, ?, ?, ?, ?)`,
+      [name.trim(), type, description, capacity, imageUrl]
+    );
+
+    res.status(201).json({ id: result.insertId });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Изменение ресурса
+router.patch('/resources/:id', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({
+        error: 'Некорректный ID ресурса'
+      });
+    }
+
+    const {
+      name,
+      type,
+      description,
+      capacity,
+      imageUrl,
+      isActive
+    } = req.body;
+
+    if (
+      (name !== undefined &&
+        (typeof name !== 'string' || !name.trim())) ||
+      (type !== undefined && !validTypes.includes(type)) ||
+      (description !== undefined && typeof description !== 'string') ||
+      (capacity !== undefined && !isValidCapacity(capacity)) ||
+      (imageUrl !== undefined && typeof imageUrl !== 'string') ||
+      (isActive !== undefined && typeof isActive !== 'boolean')
+    ) {
+      return res.status(400).json({
+        error: 'Неверные данные ресурса'
+      });
+    }
+
+    const fields = [
+      name,
+      type,
+      description,
+      capacity,
+      imageUrl,
+      isActive
+    ];
+
+    if (fields.every(value => value === undefined)) {
+      return res.status(400).json({
+        error: 'Нет данных для изменения'
+      });
+    }
+
+    const [existing] = await pool.query(
+      'SELECT id FROM resources WHERE id = ?',
+      [id]
+    );
+
+    if (existing.length === 0) {
+      return res.status(404).json({
+        error: 'Ресурс не найден'
+      });
+    }
+
+    await pool.query(
+      `UPDATE resources SET
+       name = COALESCE(?, name),
+       type = COALESCE(?, type),
+       description = COALESCE(?, description),
+       capacity = COALESCE(?, capacity),
+       image_url = COALESCE(?, image_url),
+       is_active = COALESCE(?, is_active)
+       WHERE id = ?`,
+      [
+        name === undefined ? null : name.trim(),
+        type ?? null,
+        description ?? null,
+        capacity ?? null,
+        imageUrl ?? null,
+        isActive === undefined ? null : isActive,
+        id
+      ]
+    );
+
+    res.json({ message: 'Ресурс обновлён' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Скрытие ресурса
+router.delete('/resources/:id', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({
+        error: 'Некорректный ID ресурса'
+      });
+    }
+
+    const [result] = await pool.query(
+      'UPDATE resources SET is_active = 0 WHERE id = ?',
+      [id]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        error: 'Ресурс не найден'
+      });
+    }
+
+    res.json({ message: 'Ресурс скрыт' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// CSV-отчёт
+router.get('/reports.csv', async (req, res, next) => {
+  try {
+    const from = req.query.from || '2000-01-01';
+    const to = req.query.to || '2100-01-01';
+
+    const [rows] = await pool.query(
+      `SELECT
+         r.id,
+         r.name,
+         COUNT(b.id) total_bookings,
+         COALESCE(SUM(b.status = 'cancelled'), 0) cancelled_bookings
+       FROM resources r
+       LEFT JOIN bookings b
+         ON b.resource_id = r.id
+         AND b.start_at >= ?
+         AND b.start_at < ?
+       GROUP BY r.id, r.name
+       ORDER BY r.id`,
+      [from, to]
+    );
+
+    const csv = [
+      'id,name,total_bookings,cancelled_bookings',
+      ...rows.map(row => [
+        row.id,
+        `"${String(row.name).replaceAll('"', '""')}"`,
+        row.total_bookings,
+        row.cancelled_bookings
+      ].join(','))
+    ].join('\n');
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="coworking-report.csv"'
+    );
+
+    res.send('\uFEFF' + csv);
+  } catch (error) {
+    next(error);
+  }
+});
+
+export default router;
