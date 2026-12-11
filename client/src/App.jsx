@@ -34,6 +34,8 @@ export default function App() {
   const [startTime, setStartTime] = useState('10:00');
   const [endTime, setEndTime] = useState('11:00');
   const [availability, setAvailability] = useState({});
+  const [adminUsers, setAdminUsers] = useState([]);
+  const [editingResource, setEditingResource] = useState(null);
 
   const headers = {
     'Content-Type': 'application/json',
@@ -103,6 +105,10 @@ export default function App() {
 
       if (user?.role === 'client') {
         setBookings(await request('/bookings/my'));
+      }
+      if (user?.role === 'admin') {
+        const users = await request('/admin/users');
+        setAdminUsers(users);
       }
     } catch (error) {
       setMessage(error.message);
@@ -214,6 +220,53 @@ export default function App() {
     }
   }
 
+  async function updateUser(userId, changes) {
+    try {
+      await request(`/admin/users/${userId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(changes)
+      });
+      setAdminUsers(await request('/admin/users'));
+      setMessage('Пользователь обновлён');
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
+
+  async function saveResource(event) {
+    event.preventDefault();
+    if (!editingResource) return;
+    const form = new FormData(event.currentTarget);
+    try {
+      await request(`/admin/resources/${editingResource.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: form.get('name'),
+          type: form.get('type'),
+          description: form.get('description'),
+          capacity: Number(form.get('capacity')),
+          imageUrl: form.get('imageUrl')
+        })
+      });
+      setEditingResource(null);
+      setMessage('Ресурс обновлён');
+      await load();
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
+
+  async function deleteResource(resourceId) {
+    if (!window.confirm('Скрыть этот ресурс из каталога?')) return;
+    try {
+      await request(`/admin/resources/${resourceId}`, { method: 'DELETE' });
+      setMessage('Ресурс скрыт из каталога');
+      await load();
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
+
   function applySearch(event) {
     event.preventDefault();
     setPage(1);
@@ -308,6 +361,13 @@ export default function App() {
                 <h3>{resource.name}</h3>
                 <p>{resource.type === 'desk' ? 'Рабочее место' : 'Переговорная'} · мест: {resource.capacity}</p>
                 {resource.description && <p>{resource.description}</p>}
+
+                {user?.role === 'admin' && (
+                  <div className="admin-resource-actions">
+                    <button type="button" className="secondary" onClick={() => setEditingResource(resource)}>Редактировать</button>
+                    <button type="button" className="danger" onClick={() => deleteResource(resource.id)}>Удалить</button>
+                  </div>
+                )}
 
                 {user?.role === 'client' && (
                   <div className="booking-form">
@@ -419,7 +479,8 @@ export default function App() {
       {user?.role === 'admin' && (
         <section className="panel">
           <h2>Администрирование</h2>
-          <form className="inline" onSubmit={adminCreate}>
+          <h3>Добавить ресурс</h3>
+          <form className="inline admin-create-form" onSubmit={adminCreate}>
             <input name="name" placeholder="Название ресурса" required />
             <select name="type">
               <option value="desk">Рабочее место</option>
@@ -428,6 +489,56 @@ export default function App() {
             <input name="capacity" type="number" min="1" defaultValue="1" />
             <button>Добавить</button>
           </form>
+
+          {editingResource && (
+            <form className="resource-edit-form" onSubmit={saveResource}>
+              <h3>Редактирование: {editingResource.name}</h3>
+              <label>Название<input name="name" defaultValue={editingResource.name} required /></label>
+              <label>Тип
+                <select name="type" defaultValue={editingResource.type}>
+                  <option value="desk">Рабочее место</option>
+                  <option value="meeting_room">Переговорная</option>
+                </select>
+              </label>
+              <label>Вместимость<input name="capacity" type="number" min="1" defaultValue={editingResource.capacity} required /></label>
+              <label>Описание<textarea name="description" defaultValue={editingResource.description || ''} rows="2" /></label>
+              <label>URL изображения<input name="imageUrl" type="url" defaultValue={editingResource.image_url || ''} /></label>
+              <div className="admin-resource-actions">
+                <button type="submit">Сохранить изменения</button>
+                <button type="button" className="secondary" onClick={() => setEditingResource(null)}>Отмена</button>
+              </div>
+            </form>
+          )}
+
+          <h3>Пользователи</h3>
+          {adminUsers.length === 0 ? <p className="empty-state">Пользователей пока нет.</p> : (
+            <div className="admin-table-wrap">
+              <table className="admin-table">
+                <thead><tr><th>Имя</th><th>Email</th><th>Роль</th><th>Аккаунт</th><th>Действия</th></tr></thead>
+                <tbody>
+                  {adminUsers.map((adminUser) => (
+                    <tr key={adminUser.id}>
+                      <td>{adminUser.name}</td>
+                      <td>{adminUser.email}</td>
+                      <td>
+                        <select value={adminUser.role} disabled={Number(adminUser.id) === Number(user?.id)} onChange={(event) => updateUser(adminUser.id, { role: event.target.value })}>
+                          <option value="client">Клиент</option>
+                          <option value="employee">Сотрудник</option>
+                          <option value="admin">Администратор</option>
+                        </select>
+                      </td>
+                      <td>{adminUser.is_blocked ? 'Заблокирован' : 'Активен'}</td>
+                      <td>
+                        <button type="button" className={adminUser.is_blocked ? 'secondary' : 'danger'} disabled={Number(adminUser.id) === Number(user?.id)} onClick={() => updateUser(adminUser.id, { isBlocked: !Boolean(adminUser.is_blocked) })}>
+                          {adminUser.is_blocked ? 'Разблокировать' : 'Заблокировать'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           <p><a href={`${API}/admin/reports.csv`} target="_blank" rel="noreferrer">Скачать CSV-отчёт (нужна авторизация через API)</a></p>
         </section>
       )}

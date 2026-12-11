@@ -11,12 +11,54 @@ const isValidCapacity = value =>
 router.get('/users', async (req, res, next) => {
   try {
     const [rows] = await pool.query(
-      `SELECT id, name, email, role, penalty_count,
+      `SELECT id, name, email, role, is_blocked, penalty_count,
        booking_blocked_until, created_at
        FROM users ORDER BY id DESC`
     );
 
     res.json(rows);
+  } catch (error) {
+    next(error);
+  }
+});
+
+
+
+// Изменение роли или блокировки пользователя.
+router.patch('/users/:id', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const { role, isBlocked } = req.body;
+
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Некорректный ID пользователя' });
+    }
+    if (id === Number(req.user.id)) {
+      return res.status(400).json({ error: 'Нельзя изменять собственную роль или блокировку' });
+    }
+    if (role === undefined && isBlocked === undefined) {
+      return res.status(400).json({ error: 'Укажите роль или состояние блокировки' });
+    }
+    if (role !== undefined && !['client', 'employee', 'admin'].includes(role)) {
+      return res.status(400).json({ error: 'Недопустимая роль пользователя' });
+    }
+    if (isBlocked !== undefined && typeof isBlocked !== 'boolean') {
+      return res.status(400).json({ error: 'Поле isBlocked должно быть true или false' });
+    }
+
+    const [existing] = await pool.query('SELECT id FROM users WHERE id = ?', [id]);
+    if (existing.length === 0) {
+      return res.status(404).json({ error: 'Пользователь не найден' });
+    }
+
+    const updates = [];
+    const values = [];
+    if (role !== undefined) { updates.push('role = ?'); values.push(role); }
+    if (isBlocked !== undefined) { updates.push('is_blocked = ?'); values.push(isBlocked ? 1 : 0); }
+    values.push(id);
+    await pool.query(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, values);
+
+    res.json({ message: 'Данные пользователя обновлены' });
   } catch (error) {
     next(error);
   }

@@ -4,7 +4,7 @@ const statements = [
  id BIGINT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(100) NOT NULL,
  email VARCHAR(190) NOT NULL UNIQUE, password_hash VARCHAR(255) NOT NULL,
  role ENUM('client','employee','admin') NOT NULL DEFAULT 'client',
- penalty_count INT NOT NULL DEFAULT 0, booking_blocked_until DATETIME NULL,
+ penalty_count INT NOT NULL DEFAULT 0, booking_blocked_until DATETIME NULL, is_blocked BOOLEAN NOT NULL DEFAULT FALSE,
  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB`,
 `CREATE TABLE IF NOT EXISTS resources (
@@ -45,6 +45,16 @@ const statements = [
 ];
 try {
   for (const sql of statements) await pool.query(sql);
+
+  // Добавляем колонку и в уже существующую базу данных.
+  const [columns] = await pool.query(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'is_blocked'`
+  );
+  if (columns.length === 0) {
+    await pool.query('ALTER TABLE users ADD COLUMN is_blocked BOOLEAN NOT NULL DEFAULT FALSE');
+  }
+
   console.log('Migration completed.');
 } catch (error) { console.error(error); process.exitCode = 1; }
 finally { await pool.end(); }

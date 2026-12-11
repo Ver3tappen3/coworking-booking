@@ -29,6 +29,8 @@ router.post('/login', async (req,res,next) => {
     const [rows]=await pool.query('SELECT * FROM users WHERE email=?',[String(req.body.email||'').toLowerCase()]);
     if(!rows[0] || !(await bcrypt.compare(req.body.password||'',rows[0].password_hash)))
       return res.status(401).json({error:'Неверный email или пароль'});
+    if (rows[0].is_blocked)
+      return res.status(403).json({ error: 'Аккаунт заблокирован. Обратитесь к администратору.' });
     await issue(rows[0],res);
   } catch(e){next(e);}
 });
@@ -42,7 +44,8 @@ router.post('/refresh', async (req,res,next) => {
       [hashToken(token),payload.id]);
     if(!rows[0]) return res.status(401).json({error:'Refresh-токен отозван или истёк'});
     await pool.query('UPDATE refresh_tokens SET revoked_at=NOW() WHERE id=?',[rows[0].id]);
-    const [[user]]=await pool.query('SELECT id,name,email,role FROM users WHERE id=?',[payload.id]);
+    const [[user]]=await pool.query('SELECT id,name,email,role,is_blocked FROM users WHERE id=?',[payload.id]);
+    if (!user || user.is_blocked) return res.status(403).json({ error: 'Аккаунт заблокирован' });
     await issue(user,res);
   } catch(e){next(e);}
 });
