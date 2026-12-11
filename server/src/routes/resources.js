@@ -13,6 +13,30 @@ router.get('/',async(req,res,next)=>{
     res.json({items,page,limit,total});
   }catch(e){next(e);}
 });
+// Занятые интервалы конкретного ресурса на выбранную дату.
+router.get('/:id/bookings',async(req,res,next)=>{
+  try{
+    const date=String(req.query.date||'');
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){
+      return res.status(400).json({error:'Укажите дату в формате ГГГГ-ММ-ДД'});
+    }
+    const [rows]=await pool.query(
+      `SELECT id,
+              DATE_FORMAT(start_at,'%H:%i') AS start_time,
+              DATE_FORMAT(end_at,'%H:%i') AS end_time,
+              status
+       FROM bookings
+       WHERE resource_id=?
+         AND status IN ('created','confirmed')
+         AND start_at < DATE_ADD(?, INTERVAL 1 DAY)
+         AND end_at > ?
+       ORDER BY start_at`,
+      [req.params.id,date,date]
+    );
+    res.json(rows);
+  }catch(e){next(e);}
+});
+
 router.get('/:id',async(req,res,next)=>{
   try{const [r]=await pool.query('SELECT id,name,type,description,capacity,image_url FROM resources WHERE id=? AND is_active=1',[req.params.id]); if(!r[0])return res.status(404).json({error:'Не найдено'});res.json(r[0]);}
   catch(e){next(e);}
