@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 
 const API = 'http://localhost:4000/api';
+const PAGE_SIZE = 6;
 
 function localDateString(date) {
   const year = date.getFullYear();
@@ -23,6 +24,10 @@ export default function App() {
   const [resources, setResources] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [search, setSearch] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [resourceType, setResourceType] = useState('');
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [bookingDate, setBookingDate] = useState(getTomorrow());
@@ -72,7 +77,7 @@ export default function App() {
         body: JSON.stringify({ refreshToken: '' })
       });
     } catch {
-      // Выход из интерфейса выполняется даже если серверная сессия уже истекла.
+      // Локальный выход доступен, даже если серверная сессия уже истекла.
     }
     localStorage.removeItem('accessToken');
     localStorage.removeItem('user');
@@ -85,8 +90,17 @@ export default function App() {
   async function load() {
     try {
       setLoading(true);
-      const result = await request('/resources?search=' + encodeURIComponent(search));
-      setResources(result.items);
+      const params = new URLSearchParams({
+        page: String(page),
+        limit: String(PAGE_SIZE),
+        search: appliedSearch
+      });
+      if (resourceType) params.set('type', resourceType);
+
+      const result = await request(`/resources?${params.toString()}`);
+      setResources(result.items || []);
+      setTotal(Number(result.total) || 0);
+
       if (user?.role === 'client') {
         setBookings(await request('/bookings/my'));
       }
@@ -99,7 +113,7 @@ export default function App() {
 
   useEffect(() => {
     if (token) load();
-  }, [token]);
+  }, [token, page, resourceType, appliedSearch]);
 
   // При загрузке каталога или смене даты обновляем занятые интервалы.
   useEffect(() => {
@@ -117,9 +131,7 @@ export default function App() {
           return [resource.id, []];
         }
       }));
-      if (!cancelled) {
-        setAvailability(Object.fromEntries(entries));
-      }
+      if (!cancelled) setAvailability(Object.fromEntries(entries));
     }
 
     loadAvailability();
@@ -194,11 +206,21 @@ export default function App() {
         })
       });
       setMessage('Ресурс добавлен');
-      load();
+      setPage(1);
+      setAppliedSearch('');
+      setSearch('');
     } catch (error) {
       setMessage(error.message);
     }
   }
+
+  function applySearch(event) {
+    event.preventDefault();
+    setPage(1);
+    setAppliedSearch(search.trim());
+  }
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   if (!token) {
     return (
@@ -239,25 +261,53 @@ export default function App() {
 
       <section className="panel">
         <h2>Каталог мест</h2>
-        <div className="search">
+        <form className="catalog-filters" onSubmit={applySearch}>
           <input
-            placeholder="Поиск..."
+            placeholder="Поиск по названию..."
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
-          <button onClick={load}>Найти</button>
+          <select
+            aria-label="Фильтр по типу ресурса"
+            value={resourceType}
+            onChange={(event) => {
+              setResourceType(event.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">Все типы</option>
+            <option value="desk">Рабочие места</option>
+            <option value="meeting_room">Переговорные</option>
+          </select>
+          <button type="submit">Найти</button>
+        </form>
+
+        <div className="catalog-count">
+          Найдено ресурсов: {total}
         </div>
 
         {loading ? <p>Загрузка...</p> : resources.length === 0 ? (
-          <p>Ничего не найдено.</p>
+          <p className="empty-state">По выбранным условиям ничего не найдено.</p>
         ) : (
           <div className="grid">
             {resources.map((resource) => (
               <article className="resource" key={resource.id}>
-                <div className="photo">⌂</div>
+                {resource.image_url ? (
+                  <img
+                    className="resource-image"
+                    src={resource.image_url}
+                    alt={resource.name}
+                    loading="lazy"
+                    onError={(event) => {
+                      event.currentTarget.style.display = 'none';
+                    }}
+                  />
+                ) : (
+                  <div className="photo" aria-label="Изображение отсутствует">⌂</div>
+                )}
                 <h3>{resource.name}</h3>
                 <p>{resource.type === 'desk' ? 'Рабочее место' : 'Переговорная'} · мест: {resource.capacity}</p>
-                <p>{resource.description}</p>
+                {resource.description && <p>{resource.description}</p>}
 
                 {user?.role === 'client' && (
                   <div className="booking-form">
@@ -285,14 +335,13 @@ export default function App() {
                       ) : (
                         <ul>
                           {availability[resource.id].map((interval) => (
-                            <li key={interval.id}>
-                              {interval.start_time}–{interval.end_time}
-                            </li>
+                            <li key={interval.id}>{interval.start_time}–{interval.end_time}</li>
                           ))}
                         </ul>
                       )}
                     </div>
                     <button
+                      type="button"
                       onClick={() => book(resource.id)}
                       disabled={!startTime || !endTime || endTime <= startTime}
                     >
@@ -303,6 +352,28 @@ export default function App() {
               </article>
             ))}
           </div>
+        )}
+
+        {totalPages > 1 && (
+          <nav className="pagination" aria-label="Страницы каталога">
+            <button
+              type="button"
+              className="secondary"
+              disabled={page <= 1 || loading}
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+            >
+              Назад
+            </button>
+            <span>Страница {page} из {totalPages}</span>
+            <button
+              type="button"
+              className="secondary"
+              disabled={page >= totalPages || loading}
+              onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+            >
+              Далее
+            </button>
+          </nav>
         )}
       </section>
 

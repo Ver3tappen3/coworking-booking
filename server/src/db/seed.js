@@ -1,43 +1,82 @@
 import bcrypt from 'bcryptjs';
 import { pool } from './pool.js';
-try {
-  const hash = await bcrypt.hash('DemoPass123!', 10);
-  for (const [name,email,role] of [
-    ['Demo Admin','admin@demo.local','admin'],
-    ['Demo Employee','employee@demo.local','employee'],
-    ['Demo Client','client@demo.local','client']
-  ]) {
+
+const DEMO_PASSWORD = 'DemoPass123!';
+
+const demoUsers = [
+  { name: 'Demo Admin', email: 'admin@demo.local', role: 'admin' },
+  { name: 'Demo Employee', email: 'employee@demo.local', role: 'employee' },
+  { name: 'Demo Client', email: 'client@demo.local', role: 'client' }
+];
+
+// Фото офиса и переговорных. image_url хранится в таблице resources.
+const resources = [
+  { name: 'Рабочее место у окна 1', type: 'desk', description: 'Светлое рабочее место рядом с окном.', capacity: 1, image_url: 'https://images.unsplash.com/photo-1497366754035-f200968a6e72?w=900&q=80' },
+  { name: 'Рабочее место у окна 2', type: 'desk', description: 'Рабочее место с естественным освещением.', capacity: 1, image_url: 'https://images.unsplash.com/photo-1497366216548-37526070297c?w=900&q=80' },
+  { name: 'Рабочее место Open Space 1', type: 'desk', description: 'Место в общем рабочем пространстве.', capacity: 1, image_url: 'https://images.unsplash.com/photo-1497366811353-6870744d04b2?w=900&q=80' },
+  { name: 'Рабочее место Open Space 2', type: 'desk', description: 'Удобное место для индивидуальной работы.', capacity: 1, image_url: 'https://images.unsplash.com/photo-1497366754035-f200968a6e72?w=900&q=80' },
+  { name: 'Рабочее место тихая зона 1', type: 'desk', description: 'Рабочее место в спокойной зоне.', capacity: 1, image_url: 'https://images.unsplash.com/photo-1497366216548-37526070297c?w=900&q=80' },
+  { name: 'Рабочее место тихая зона 2', type: 'desk', description: 'Место для сосредоточенной работы.', capacity: 1, image_url: 'https://images.unsplash.com/photo-1497366811353-6870744d04b2?w=900&q=80' },
+  { name: 'Рабочее место возле библиотеки', type: 'desk', description: 'Индивидуальное рабочее место.', capacity: 1, image_url: 'https://images.unsplash.com/photo-1497366754035-f200968a6e72?w=900&q=80' },
+  { name: 'Рабочее место у стены', type: 'desk', description: 'Компактное место для ноутбука.', capacity: 1, image_url: 'https://images.unsplash.com/photo-1497366216548-37526070297c?w=900&q=80' },
+  { name: 'Рабочее место Studio 1', type: 'desk', description: 'Современное рабочее место.', capacity: 1, image_url: 'https://images.unsplash.com/photo-1497366811353-6870744d04b2?w=900&q=80' },
+  { name: 'Рабочее место Studio 2', type: 'desk', description: 'Место для ежедневной работы.', capacity: 1, image_url: 'https://images.unsplash.com/photo-1497366754035-f200968a6e72?w=900&q=80' },
+  { name: 'Переговорная малая 1', type: 'meeting_room', description: 'Комната для небольшой встречи.', capacity: 4, image_url: 'https://images.unsplash.com/photo-1497366811353-6870744d04b2?w=900&q=80' },
+  { name: 'Переговорная малая 2', type: 'meeting_room', description: 'Переговорная для команды до четырёх человек.', capacity: 4, image_url: 'https://images.unsplash.com/photo-1497366216548-37526070297c?w=900&q=80' },
+  { name: 'Переговорная средняя 1', type: 'meeting_room', description: 'Комната для командных обсуждений.', capacity: 6, image_url: 'https://images.unsplash.com/photo-1497366754035-f200968a6e72?w=900&q=80' },
+  { name: 'Переговорная средняя 2', type: 'meeting_room', description: 'Просторная переговорная с большим столом.', capacity: 6, image_url: 'https://images.unsplash.com/photo-1497366811353-6870744d04b2?w=900&q=80' },
+  { name: 'Конференц-комната 1', type: 'meeting_room', description: 'Комната для презентаций и встреч.', capacity: 8, image_url: 'https://images.unsplash.com/photo-1497366216548-37526070297c?w=900&q=80' },
+  { name: 'Конференц-комната 2', type: 'meeting_room', description: 'Пространство для групповой работы.', capacity: 8, image_url: 'https://images.unsplash.com/photo-1497366754035-f200968a6e72?w=900&q=80' },
+  { name: 'Переговорная Boardroom', type: 'meeting_room', description: 'Комната для важных встреч.', capacity: 10, image_url: 'https://images.unsplash.com/photo-1497366811353-6870744d04b2?w=900&q=80' },
+  { name: 'Переговорная Creative', type: 'meeting_room', description: 'Комната для мозговых штурмов.', capacity: 6, image_url: 'https://images.unsplash.com/photo-1497366216548-37526070297c?w=900&q=80' },
+  { name: 'Переговорная Focus', type: 'meeting_room', description: 'Тихая комната для обсуждений.', capacity: 4, image_url: 'https://images.unsplash.com/photo-1497366754035-f200968a6e72?w=900&q=80' },
+  { name: 'Большая конференц-комната', type: 'meeting_room', description: 'Большое пространство для командных встреч.', capacity: 12, image_url: 'https://images.unsplash.com/photo-1497366811353-6870744d04b2?w=900&q=80' }
+];
+
+async function seedUsers() {
+  const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
+  for (const user of demoUsers) {
     await pool.query(
-      'INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name), password_hash=VALUES(password_hash), role=VALUES(role)',
-      [name,email,hash,role]
+      `INSERT INTO users (name, email, password_hash, role)
+       VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE name = VALUES(name), password_hash = VALUES(password_hash), role = VALUES(role)`,
+      [user.name, user.email, passwordHash, user.role]
     );
   }
-  const [existing] = await pool.query('SELECT COUNT(*) AS n FROM resources');
-  if (Number(existing[0].n) === 0) {
-    for (let i=1;i<=16;i++) await pool.query(
-      'INSERT INTO resources(name,type,description,capacity) VALUES(?,?,?,?)',
-      [`Рабочее место ${i}`,'desk','Тихое рабочее место с доступом к Wi-Fi',1]
+}
+
+async function seedResources() {
+  for (const resource of resources) {
+    const [existing] = await pool.query(
+      'SELECT id FROM resources WHERE name = ? LIMIT 1',
+      [resource.name]
     );
-    for (let i=1;i<=4;i++) await pool.query(
-      'INSERT INTO resources(name,type,description,capacity) VALUES(?,?,?,?)',
-      [`Переговорная ${i}`,'meeting_room','Комната для встреч',6+i]
-    );
-  }
-  const [[client]] = await pool.query("SELECT id FROM users WHERE email='client@demo.local'");
-  const [[resource]] = await pool.query('SELECT id FROM resources ORDER BY id LIMIT 1');
-  const [[count]] = await pool.query('SELECT COUNT(*) AS n FROM bookings');
-  if (Number(count.n) === 0) {
-    for (let i=0;i<30;i++) {
-      const start = new Date(Date.now() + (i+2)*86400000);
-      start.setHours(9 + (i%6),0,0,0);
-      const end = new Date(start.getTime()+3600000);
-      const fmt = d => d.toISOString().slice(0,19).replace('T',' ');
+
+    if (existing.length > 0) {
       await pool.query(
-        'INSERT INTO bookings(user_id,resource_id,start_at,end_at,status) VALUES(?,?,?,?,?)',
-        [client.id,resource.id,fmt(start),fmt(end),i%5===0?'cancelled':'confirmed']
+        `UPDATE resources
+         SET type = ?, description = ?, capacity = ?, image_url = ?, is_active = TRUE
+         WHERE id = ?`,
+        [resource.type, resource.description, resource.capacity, resource.image_url, existing[0].id]
+      );
+    } else {
+      await pool.query(
+        `INSERT INTO resources (name, type, description, capacity, image_url, is_active)
+         VALUES (?, ?, ?, ?, ?, TRUE)`,
+        [resource.name, resource.type, resource.description, resource.capacity, resource.image_url]
       );
     }
   }
-  console.log('Seed completed. Demo password: DemoPass123!');
-} catch (e) { console.error(e); process.exitCode=1; }
-finally { await pool.end(); }
+}
+
+try {
+  await seedUsers();
+  await seedResources();
+  console.log(`Seed completed: ${demoUsers.length} demo users and ${resources.length} resources.`);
+  console.log(`Demo password: ${DEMO_PASSWORD}`);
+} catch (error) {
+  console.error('Seed failed:', error);
+  process.exitCode = 1;
+} finally {
+  await pool.end();
+}
