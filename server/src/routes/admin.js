@@ -215,23 +215,38 @@ router.delete('/resources/:id', async (req, res, next) => {
   }
 });
 
-// CSV-отчёт
+// CSV-отчёт за выбранный период (обе даты включительно).
 router.get('/reports.csv', async (req, res, next) => {
   try {
-    const from = req.query.from || '2000-01-01';
-    const to = req.query.to || '2100-01-01';
+    const { from, to } = req.query;
+    const isRealDate = value => {
+      if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+      const date = new Date(`${value}T00:00:00.000Z`);
+      return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+    };
+
+    if (!isRealDate(from) || !isRealDate(to)) {
+      return res.status(400).json({
+        error: 'Укажите даты from и to в формате ГГГГ-ММ-ДД'
+      });
+    }
+    if (from > to) {
+      return res.status(400).json({
+        error: 'Дата начала периода не может быть позже даты окончания'
+      });
+    }
 
     const [rows] = await pool.query(
       `SELECT
          r.id,
          r.name,
-         COUNT(b.id) total_bookings,
-         COALESCE(SUM(b.status = 'cancelled'), 0) cancelled_bookings
+         COUNT(b.id) AS total_bookings,
+         COALESCE(SUM(b.status = 'cancelled'), 0) AS cancelled_bookings
        FROM resources r
        LEFT JOIN bookings b
          ON b.resource_id = r.id
          AND b.start_at >= ?
-         AND b.start_at < ?
+         AND b.start_at < DATE_ADD(?, INTERVAL 1 DAY)
        GROUP BY r.id, r.name
        ORDER BY r.id`,
       [from, to]
@@ -250,9 +265,8 @@ router.get('/reports.csv', async (req, res, next) => {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader(
       'Content-Disposition',
-      'attachment; filename="coworking-report.csv"'
+      `attachment; filename="coworking-report-${from}-${to}.csv"`
     );
-
     res.send('\uFEFF' + csv);
   } catch (error) {
     next(error);

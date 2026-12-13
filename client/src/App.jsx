@@ -36,6 +36,10 @@ export default function App() {
   const [availability, setAvailability] = useState({});
   const [adminUsers, setAdminUsers] = useState([]);
   const [editingResource, setEditingResource] = useState(null);
+  const today = localDateString(new Date());
+  const [reportFrom, setReportFrom] = useState(`${today.slice(0, 8)}01`);
+  const [reportTo, setReportTo] = useState(today);
+  const [employeeBookingsLoaded, setEmployeeBookingsLoaded] = useState(false);
 
   const headers = {
     'Content-Type': 'application/json',
@@ -256,6 +260,42 @@ export default function App() {
     }
   }
 
+  async function downloadReport() {
+    if (!reportFrom || !reportTo || reportFrom > reportTo) {
+      setMessage('Укажите корректный период отчёта');
+      return;
+    }
+
+    try {
+      const query = new URLSearchParams({ from: reportFrom, to: reportTo });
+      const response = await fetch(`${API}/admin/reports.csv?${query.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+
+      if (!response.ok) {
+        let errorMessage = 'Не удалось скачать отчёт';
+        try {
+          const data = await response.json();
+          errorMessage = data.error || errorMessage;
+        } catch {}
+        throw new Error(errorMessage);
+      }
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `coworking-report-${reportFrom}-${reportTo}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      setMessage('CSV-отчёт скачан');
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
+
   async function deleteResource(resourceId) {
     if (!window.confirm('Скрыть этот ресурс из каталога?')) return;
     try {
@@ -440,7 +480,7 @@ export default function App() {
       {user?.role === 'client' && (
         <section className="panel">
           <h2>Мои бронирования</h2>
-          {bookings.length === 0 ? <p>Пока нет бронирований.</p> : bookings.map((booking) => (
+          {bookings.length === 0 ? <p className="empty-state">У вас пока нет бронирований. Выберите ресурс в каталоге, чтобы создать первую бронь.</p> : bookings.map((booking) => (
             <div className="line" key={booking.id}>
               <span>#{booking.id} · {booking.resource_name} · {booking.start_at} · {booking.status}</span>
               {['created', 'confirmed'].includes(booking.status) && (
@@ -458,10 +498,14 @@ export default function App() {
             try {
               const rows = await request('/employee/bookings');
               setBookings(rows);
+              setEmployeeBookingsLoaded(true);
             } catch (error) {
               setMessage(error.message);
             }
           }}>Загрузить брони на сегодня</button>
+          {employeeBookingsLoaded && bookings.length === 0 && (
+            <p className="empty-state">На выбранную дату нет заявок на обработку.</p>
+          )}
           {bookings.map((booking) => (
             <div className="line" key={booking.id}>
               <span>#{booking.id} · {booking.client_name} · {booking.resource_name} · {booking.status}</span>
@@ -539,7 +583,30 @@ export default function App() {
               </table>
             </div>
           )}
-          <p><a href={`${API}/admin/reports.csv`} target="_blank" rel="noreferrer">Скачать CSV-отчёт (нужна авторизация через API)</a></p>
+          <div className="report-filters">
+            <h3>Отчёт по бронированиям</h3>
+            <div className="report-date-fields">
+              <label>С даты
+                <input
+                  type="date"
+                  value={reportFrom}
+                  max={reportTo || undefined}
+                  onChange={(event) => setReportFrom(event.target.value)}
+                />
+              </label>
+              <label>По дату включительно
+                <input
+                  type="date"
+                  value={reportTo}
+                  min={reportFrom || undefined}
+                  onChange={(event) => setReportTo(event.target.value)}
+                />
+              </label>
+            </div>
+            <button type="button" onClick={downloadReport}>
+              Скачать CSV за выбранный период
+            </button>
+          </div>
         </section>
       )}
     </main>
